@@ -1,0 +1,3 @@
+[submodule "lib/alacritty"]
+	path = lib/alacritty
+	url = https://github.com/alacritty/alacritty.git
