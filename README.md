@@ -40,6 +40,21 @@ MistyVibe is currently in its initial design phase.
 
 Architecture, interfaces and implementation details will evolve through practical testing and demonstrated requirements.
 
+## AI-assisted development
+
+MistyVibe is developed using AI-assisted engineering.
+
+ChatGPT (OpenAI) contributes to architectural discussions,
+implementation proposals, code generation, documentation
+and technical analysis.
+
+The project maintainer defines the requirements, makes
+architectural decisions, reviews generated code and
+validates functionality through practical testing.
+
+AI-generated contributions are subject to the same
+review and verification requirements as human-written code.
+
 ## Name
 
 MistyVibe is inspired by the Finnish word *uduntuntu*, meaning the sensation of the mist, and the concept of vibetesting.
