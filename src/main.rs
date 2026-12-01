@@ -1,33 +1,38 @@
-use std::io::{BufRead, BufReader};
+use mistyvibe::helpers::viewport;
+use std::env;
+use std::io;
 use std::process::{Command, Stdio};
 
-fn main() {
-    let executable = "/usr/bin/pkcs11-tool";
-    let argument = "--login -O";
-    let command = format!("{} {}", executable, argument);
+fn main() -> io::Result<()> {
+    let mut args = env::args_os().skip(1);
 
-        println!("{}", command);
+    let executable = args
+        .next()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "No executable specified"))?;
 
-        let mut child = Command::new("/usr/bin/script")
-            .args(["-q", "-e", "-c", &command, "/dev/null"])
-            .stdout(Stdio::piped())
-            .spawn()
-            .expect("Failed to execute command");
+    let mut child = Command::new(executable)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
 
-        let stdout = child.stdout.take().unwrap();
-        let mut lines = BufReader::new(stdout).lines();
-        let mut last_line = String::new();
+    let stdout = viewport(child.stdout.take().unwrap());
+    let status = child.wait()?;
 
-    while let Some(Ok(line)) = lines.next() {
-//        println!("{}", line);
-        last_line = line;
-    }
-
-    let status = child.wait().unwrap();
-
-    if status.success() {
-        println!("success: {}", last_line);
+    let result = if status.success() {
+        "Success"
     } else {
-        println!("fail: {}", last_line);
+        "Failure"
+    };
+
+    if let Some(line) = stdout? {
+        println!(
+            "{}: ({}) {}",
+            result,
+            stringify!(stdout),
+            String::from_utf8_lossy(&line)
+        );
     }
+
+    Ok(())
 }
