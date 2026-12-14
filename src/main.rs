@@ -43,6 +43,15 @@ fn execute(mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
     if executable == "inspect" {
         return inspect();
     }
+    if executable == "fuzzer" {
+        #[cfg(target_os = "linux")]
+        return mistyvibe::fuzzer::run(args);
+        #[cfg(not(target_os = "linux"))]
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "fuzzer MVP requires Linux",
+        ));
+    }
 
     let mut child = Command::new(executable)
         .args(args)

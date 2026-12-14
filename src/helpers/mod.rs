@@ -35,3 +35,6 @@ pub fn viewport(stream: impl Read) -> io::Result<Option<Vec<u8>>> {
         Ok(Some(last_line))
     }
 }
+
+#[cfg(target_os = "linux")]
+pub(crate) mod observation;
