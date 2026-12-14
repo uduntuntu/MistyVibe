@@ -3,6 +3,9 @@
 mod inspect;
 pub use inspect::inspect;
 
+mod safeguard;
+pub use safeguard::safeguard;
+
 use std::io::{self, BufRead, BufReader, Read};
 
 pub fn viewport(stream: impl Read) -> io::Result<Option<Vec<u8>>> {
