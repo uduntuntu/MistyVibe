@@ -1,4 +1,4 @@
-use mistyvibe::helpers::viewport;
+use mistyvibe::helpers::{inspect, viewport};
 use std::env;
 use std::io;
 use std::process::{Command, Stdio};
@@ -9,6 +9,10 @@ fn main() -> io::Result<()> {
     let executable = args
         .next()
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "No executable specified"))?;
+
+    if executable == "inspect" {
+        return inspect();
+    }
 
     let mut child = Command::new(executable)
         .args(args)
