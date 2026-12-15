@@ -62,13 +62,7 @@ pub(super) fn case(
             "os_error": err.raw_os_error()
         })
     });
-    // Reuse MistyVibe's existing viewport contract for complete stdout.
-    // A clipped stream cannot establish which line was truly the last.
-    let viewport = if observation.stdout.eof && !observation.stdout.truncated {
-        crate::helpers::viewport(observation.stdout.bytes.as_slice())?.map(|line| bytes(&line))
-    } else {
-        None
-    };
+    let viewport = observation.stdout.viewport().map(bytes);
     Ok(json!({
         "type": "case",
         "id": id,

@@ -1,5 +1,5 @@
+use super::inspector;
 use std::io::{self, BufRead, Write};
-use std::process::{Command, Stdio};
 
 pub fn inspect() -> io::Result<()> {
     let stdin = io::stdin();
@@ -16,21 +16,19 @@ pub fn inspect() -> io::Result<()> {
         writeln!(report, "=== {} ===", command)?;
         report.flush()?;
 
-        match Command::new("/bin/sh")
-            .args(["-c", command])
-            .stdin(Stdio::null())
-            .output()
-        {
-            Ok(output) => {
-                writeln!(report, "--- stdout ---")?;
-                report.write_all(&output.stdout)?;
-                writeln!(report, "\n--- stderr ---")?;
-                report.write_all(&output.stderr)?;
-                writeln!(report, "\n--- {} ---", output.status)?;
-            }
-            Err(error) => {
-                writeln!(report, "--- execution error: {} ---", error)?;
-            }
+        let output = inspector::shell(command);
+        if let Some(error) = output.error {
+            writeln!(report, "--- execution error: {} ---", error)?;
+        } else {
+            writeln!(report, "--- stdout ---")?;
+            report.write_all(&output.stdout.bytes)?;
+            writeln!(report, "\n--- stderr ---")?;
+            report.write_all(&output.stderr.bytes)?;
+            writeln!(
+                report,
+                "\n--- {} ---",
+                output.status.expect("successful observation has a status")
+            )?;
         }
         writeln!(report)?;
     }
