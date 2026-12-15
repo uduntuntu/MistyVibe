@@ -441,7 +441,7 @@ pub fn rust_tests(build: &Build, out: &Path, abi: bool) -> Result<Vec<Measured>>
                 Some(if abi { 2 } else { 1 })
             } else if cli {
                 Some(
-                    if test == "direct_success_and_failure_viewport"
+                    if test == "removed_direct_is_usage_error"
                         || test == "mutation_campaign_is_reproducible"
                     {
                         3

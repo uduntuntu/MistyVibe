@@ -1,8 +1,15 @@
-use mistyvibe::helpers::{inspect, safeguard, viewport};
+use mistyvibe::helpers::{inspect, safeguard};
 use std::env;
 use std::ffi::OsString;
 use std::io;
-use std::process::{Command, Stdio};
+use std::process::Command;
+
+fn usage() -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidInput,
+        "usage: mistyvibe [-f|--force] [inspect | fuzzer ...]",
+    )
+}
 
 fn main() -> io::Result<()> {
     let mut args = env::args_os().skip(1).peekable();
@@ -12,6 +19,13 @@ fn main() -> io::Result<()> {
     {
         args.next();
         return execute(args);
+    }
+
+    if args
+        .peek()
+        .is_some_and(|arg| arg != "inspect" && arg != "fuzzer")
+    {
+        return Err(usage());
     }
 
     // Re-enter the existing execution layer in a restricted child.
@@ -37,13 +51,13 @@ fn main() -> io::Result<()> {
 }
 
 fn execute(mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
-    let Some(executable) = args.next() else {
+    let Some(mode) = args.next() else {
         return inspect();
     };
-    if executable == "inspect" {
+    if mode == "inspect" {
         return inspect();
     }
-    if executable == "fuzzer" {
+    if mode == "fuzzer" {
         #[cfg(target_os = "linux")]
         return mistyvibe::fuzzer::run(args);
         #[cfg(not(target_os = "linux"))]
@@ -53,29 +67,5 @@ fn execute(mut args: impl Iterator<Item = OsString>) -> io::Result<()> {
         ));
     }
 
-    let mut child = Command::new(executable)
-        .args(args)
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()?;
-
-    let stdout = viewport(child.stdout.take().unwrap());
-    let status = child.wait()?;
-
-    let result = if status.success() {
-        "Success"
-    } else {
-        "Failure"
-    };
-
-    if let Some(line) = stdout? {
-        println!(
-            "{}: ({}) {}",
-            result,
-            stringify!(stdout),
-            String::from_utf8_lossy(&line)
-        );
-    }
-
-    Ok(())
+    Err(usage())
 }

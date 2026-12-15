@@ -21,8 +21,6 @@ pub struct Case {
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Oracle {
     Inspect,
-    Direct,
-    DirectPolicy,
     Policy,
     Reject,
     FuzzerPrintf,

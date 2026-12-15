@@ -5,9 +5,6 @@ use crate::model::{Case, Oracle, Result, args, pair};
 fn inspect(id: &str, data: &[u8], transport: &str, oracle: Oracle) -> Vec<Case> {
     pair(id, "inspect", vec![], data.to_vec(), transport, oracle)
 }
-fn direct(id: &str, argv: &[&str], data: &[u8], oracle: Oracle) -> Vec<Case> {
-    pair(id, "direct", args(argv), data.to_vec(), "pipe", oracle)
-}
 fn inner_args() -> Vec<Vec<u8>> {
     args(&[
         "fuzzer",
@@ -123,64 +120,6 @@ pub fn fixed() -> Vec<Case> {
         "closed",
         Oracle::ClosedOutput,
     ));
-    for (id, command, input) in [
-        (
-            "lines",
-            vec!["/bin/sh", "-c", "printf 'a\\nb\\n\\n'"],
-            b"".as_slice(),
-        ),
-        ("empty-direct", vec!["/bin/true"], b""),
-        (
-            "blank-direct",
-            vec!["/bin/sh", "-c", "printf '\\n\\n'"],
-            b"",
-        ),
-        ("failure", vec!["/bin/sh", "-c", "printf bad; exit 9"], b""),
-        ("silent-failure", vec!["/bin/false"], b""),
-        (
-            "stderr-direct",
-            vec!["/bin/sh", "-c", "printf err >&2; printf ok"],
-            b"",
-        ),
-        (
-            "binary-direct",
-            vec!["/bin/sh", "-c", "printf '\\000\\377'"],
-            b"",
-        ),
-        ("cr-direct", vec!["/bin/sh", "-c", "printf 'x\\r\\n'"], b""),
-        ("stdin-direct", vec!["/bin/cat"], b"a\nb\n"),
-        ("missing-direct", vec!["./missing-executable"], b""),
-        ("denied-executable", vec!["./original"], b""),
-        (
-            "child-signal",
-            vec!["/bin/sh", "-c", "printf x; kill -TERM $$"],
-            b"",
-        ),
-        (
-            "long-line",
-            vec!["/bin/sh", "-c", "head -c 65536 /dev/zero | tr '\\000' x"],
-            b"",
-        ),
-    ] {
-        rows.extend(direct(id, &command, input, Oracle::Direct));
-    }
-    rows.extend(direct(
-        "direct-policy",
-        &["/bin/sh", "-c", "printf changed > original; printf marker"],
-        b"",
-        Oracle::DirectPolicy,
-    ));
-    let mut force_alias = direct(
-        "force-alias",
-        &["/usr/bin/printf", "%s", "alias"],
-        b"",
-        Oracle::Direct,
-    )
-    .pop()
-    .unwrap();
-    force_alias.mode = "force-long".into();
-    rows.push(force_alias);
-
     rows.extend(inner(
         "fuzzer-valid",
         inner_args(),
@@ -314,18 +253,6 @@ fn quote(data: &[u8]) -> Vec<u8> {
 
 pub fn from_fuzzer(family: &str, id: &str, values: &[Vec<u8>]) -> Result<Vec<Case>> {
     match (family, values) {
-        ("direct", [value]) => {
-            let mut a = args(&["/usr/bin/printf", "%s"]);
-            a.push(value.clone());
-            Ok(pair(
-                id,
-                "direct.generated",
-                a,
-                vec![],
-                "pipe",
-                Oracle::Direct,
-            ))
-        }
         ("inspect", [value]) => {
             // Newlines inside an argv value cannot be passed as a single
             // Inspect command: encode them as printf octal escapes instead.

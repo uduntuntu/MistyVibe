@@ -64,15 +64,18 @@ fn explicit_inspect_accepts_unterminated_line() {
 }
 
 #[test]
-fn direct_success_and_failure_viewport() {
+fn removed_direct_is_usage_error() {
     let f = Fixture::new();
-    let ok = f.run(&["-f", "/bin/sh", "-c", "printf 'a\\nb\\n\\n'"], b"");
-    assert!(ok.status.success());
-    assert_eq!(ok.stdout, b"Success: (stdout) b\n");
-    let fail = f.run(&["-f", "/bin/sh", "-c", "printf x; exit 7"], b"");
-    // Characterization: direct mode reports child failure in output, not wrapper exit code.
-    assert!(fail.status.success());
-    assert_eq!(fail.stdout, b"Failure: (stdout) x\n");
+    for args in [
+        ["/bin/sh", "-c", "printf spawned > marker"].as_slice(),
+        &["-f", "/bin/sh", "-c", "printf spawned > marker"],
+    ] {
+        let result = f.run(args, b"");
+        assert!(!result.status.success());
+        assert!(result.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&result.stderr).contains("usage: mistyvibe"));
+        assert!(!f.0.join("marker").exists());
+    }
 }
 
 #[test]
@@ -80,7 +83,11 @@ fn inspect_does_not_feed_batch_to_child_stdin() {
     let f = Fixture::new();
     let result = f.run(&["-f"], b"cat\nprintf next\n");
     assert!(result.status.success());
-    assert!(result.stdout.starts_with(b"=== cat ===\n--- stdout ---\n\n--- stderr ---"));
+    assert!(
+        result
+            .stdout
+            .starts_with(b"=== cat ===\n--- stdout ---\n\n--- stderr ---")
+    );
     assert!(result.stdout.windows(4).any(|s| s == b"next"));
 }
 

@@ -1,9 +1,8 @@
 # MistyVibe functionality-driven tests
 
-This suite evaluates MistyVibe's actual CLI and public viewport API, including
-the Fuzzer MVP. It replaces the previous Python-driven experiment as the
-recommended external workflow. No application source changes are necessary.
-Existing Rust integration tests remain unchanged.
+This suite exercises the Inspector, Fuzzer and public viewport API. The
+standalone Rust harness uses a separate MistyVibe installation for fuzzing.
+The target needs no source changes for coverage instrumentation.
 
 ## Prerequisites
 
@@ -13,8 +12,9 @@ Existing Rust integration tests remain unchanged.
 - A **separate, normal (non-coverage) MistyVibe installation** containing
   the Fuzzer MVP. The executable must not be the instrumented build being tested.
 - Unpack the supplied `fuzzer-inputs.zip` outside the target checkout (or keep it
-  in an explicitly chosen fixture directory). The six TSV files are plain
-  seed corpora; no Python or shell mutation generator is required.
+  in an explicitly chosen fixture directory). Five TSV seed files are used:
+  inspect, fuzzer, inspect-feedback, fuzzer-feedback and options-feedback.
+  No Python or shell mutation generator is required.
 
 ## Run
 
@@ -42,7 +42,7 @@ install or modify that external fuzzer. Cargo dependencies are locked.
 The external driver invokes the real command:
 ```sh
 "$FUZZER" -f fuzzer --seed 42 --cases 12 --timeout-ms 30000 -- \
-    "$SUITE" adapter ... '%VALUE%' < direct.tsv
+    "$SUITE" adapter ... '%VALUE%' < inspect.tsv
 ```
 (The adapter's fixed arguments and absolute paths are supplied by the Rust
 harness; inspect the saved campaign argv. The adapter is not another fuzzer.)
@@ -56,11 +56,14 @@ The actual mutation and recombination engine is the installed MistyVibe.
 
 ## Cases and independent verification
 
-- Existing inspect/direct: implicit and explicit inspect, all three stdin
+- Inspector: implicit and explicit inspect, all three stdin
   transports, comments, whitespace, EOF/no trailing newline, invalid UTF-8,
-  NUL, binary streams, child status and signals, failed spawn, inherited or
-  null stdin, closed output and viewport. `/bin/sh` or the original executable
-  is used as an independent reference, with its own fixture directory.
+  NUL, binary streams, child status and signals, failed spawn, null child
+  stdin and closed output. `/bin/sh` is used as an independent reference,
+  with its own fixture directory.
+- The removed Direct CLI is rejected without spawning the named command.
+  The public viewport API is tested independently, including short reads,
+  binary data, trailing blank lines, long lines and read errors.
 - Policy: reads, /dev/null, creation/truncation/append/removal, directories,
   links, FIFO, cross-directory changes, actual fixture contents. No
   production data or privileged device-node/network tests.
@@ -76,7 +79,7 @@ The actual mutation and recombination engine is the installed MistyVibe.
 - The standalone runner also executes each discoverable unit and integration
   test separately; the new `tests/fuzzer.rs` tests are ordinary Cargo
   integration tests. No existing unit tests are presumed to exist.
-- Coverage feedback: after the fixed cases and three external fuzzer
+- Coverage feedback: after the fixed cases and two external fuzzer
   campaigns, the measured union is examined for unhit source regions in
   inspect, mutation and fuzzer dispatch/config code. If gaps exist, the
   matching feedback TSV is sent to the **external MistyVibe** with a
@@ -131,16 +134,32 @@ instrumented executables and test objects are copied into
 Landlock ABI unavailable => default cases must fail closed; this is reported
 as BLOCKED, never as success of restricted command execution. A successful
 probe with later policy failure is a test failure. A deliberately signalled
-process may die before emitting profiling data and is recorded as missing.
+process may die before emitting profiling data; its measurement is recorded
+as partial or missing.
 Actual test failures take exit code 1; environment blocks or unexpected
 incomplete profiles take exit code 2; 0 means the observed test suite
 completed with no unexpected incompleteness.
 Ordinary CLI fuzzing cannot reliably exercise every kernel/IO fault path on
 one kernel. Non-Linux conditional implementations are not part of this
-Linux campaign. The current direct CLI's zero wrapper status for a failed
-target is characterized rather than assumed to be a normative requirement.
+Linux campaign.
 
 ## Refactor verification
+
+To migrate the original corpus from revision `fb81e61`, retain the original
+file unchanged and filter only the two removed Direct oracle variants, in
+their original order (one-time migration using jq):
+
+```sh
+jq 'map(select(.oracle != "Direct" and .oracle != "DirectPolicy"))' \
+  original-corpus.json > stage1-corpus.json
+```
+
+Replay `stage1-corpus.json` on the Stage 1 revision first, and retain the
+result directory as the baseline. This migration removes the Direct policy
+and generated cases as well as the fixed Direct cases; it leaves the
+Inspector, Fuzzer, policy and self-signal cases unchanged. The Direct seed
+file is no longer used. Keep the remaining seed TSVs, case definitions,
+oracles and scoring implementation unchanged for later comparisons.
 
 Run the exact same frozen corpus, independent of future fuzzer changes:
 

@@ -250,44 +250,6 @@ fn last_line(input: &[u8]) -> Option<&[u8]> {
     input.rsplit(|b| *b == b'\n').find(|s| !s.is_empty())
 }
 
-fn check_direct(case: &Case, dir: &Path, work: &Path, actual: &Execution) -> Result<bool> {
-    match reference(dir, work, &case.argv, &case.actual_input(), "oracle") {
-        Ok(r) => {
-            if r.timeout {
-                return Err("reference timed out".into());
-            }
-            let want = last_line(&r.stdout)
-                .map(|s| {
-                    format!(
-                        "{}: (stdout) {}\n",
-                        if r.status.success() {
-                            "Success"
-                        } else {
-                            "Failure"
-                        },
-                        String::from_utf8_lossy(s)
-                    )
-                    .into_bytes()
-                })
-                .unwrap_or_default();
-            fs::write(dir.join("expected.stdout"), &want)?;
-            Ok(actual.success() && actual.stdout == want && actual.stderr.is_empty())
-        }
-        Err(e) => {
-            // Expected ENOENT/EACCES for named fixed spawn-failure cases.
-            let expected = matches!(
-                e.downcast_ref::<io::Error>()
-                    .and_then(io::Error::raw_os_error),
-                Some(libc::ENOENT | libc::EACCES)
-            );
-            Ok(expected
-                && !actual.success()
-                && actual.stdout.is_empty()
-                && !actual.stderr.is_empty())
-        }
-    }
-}
-
 fn frames(output: &[u8]) -> Vec<i32> {
     String::from_utf8_lossy(output)
         .lines()
@@ -510,13 +472,6 @@ pub fn execute_case(target: &Path, out: &Path, case: &Case, abi: bool) -> Result
                         })
                 })
                 .and_then(|ok| Ok(ok && state == snapshot(&reference_work)?)),
-            Oracle::DirectPolicy if case.is_default() => Ok(actual.success()
-                && actual.stdout == b"Success: (stdout) marker\n"
-                && state == initial),
-            Oracle::Direct | Oracle::DirectPolicy => {
-                check_direct(case, &dir, &reference_work, &actual)
-                    .and_then(|ok| Ok(ok && state == snapshot(&reference_work)?))
-            }
             Oracle::Policy if case.is_default() => {
                 let expected = if case.id.starts_with("write-read") {
                     vec![false, false, true]

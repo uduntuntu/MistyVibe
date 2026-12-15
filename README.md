@@ -34,6 +34,21 @@ The project will explore:
 - Sensitive runtime state management.
 - Privacy-conscious diagnostic reporting.
 
+## Inspector
+
+Run the Inspector by supplying commands on stdin, with or without the explicit
+`inspect` argument:
+
+```sh
+mistyvibe inspect < batch.sh
+printf '%s\n' 'uname -a' | mistyvibe
+```
+
+Each nonblank, noncomment line is executed separately by `/bin/sh -c`; the
+child receives EOF on stdin. The report retains stdout, stderr and the native
+exit status. An unrecognized mode is a usage error. Use leading `-f` or
+`--force` to explicitly bypass MistyVibe's default filesystem restrictions.
+
 ## Command-line fuzzer (Linux MVP)
 
 The fuzzer runs an executable with literal argument vectors built from TSV
@@ -114,11 +129,10 @@ implementation step; this MVP records no invented coverage measurements.
 
 The Linux implementation uses LibAFL 0.16.1's standalone mutators with
 default features disabled. LibAFL requires Rust 1.93.1 or later (transitive
-locked dependencies may require newer versions). The command executor from
-LibAFL was evaluated but is not used: its child executor waits before draining
-piped streams and maps Unix statuses to a coarser ExitKind; these limitations
-would compromise a full command observer. The existing direct and inspect
-behaviours are not rewritten to adopt that executor.
+locked dependencies may require newer versions). MistyVibe's observer retains
+the native process status and drains both output streams.
+
+See [TESTING.md](TESTING.md) for regression testing, replay and coverage scoring.
 
 ## Development status
 

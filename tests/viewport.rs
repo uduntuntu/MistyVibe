@@ -40,6 +40,24 @@ fn handles_a_line_larger_than_the_read_buffer() {
 }
 
 #[test]
+fn last_nonempty_line_across_short_reads() {
+    struct ShortReads<'a>(&'a [u8]);
+    impl Read for ShortReads<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            let len = buf.len().min(2);
+            self.0.read(&mut buf[..len])
+        }
+    }
+    for (input, last) in [
+        (b"a\nb\n\n".as_slice(), b"b".as_slice()),
+        (b"first\n\x00\xff\r\n\n", b"\x00\xff\r"),
+        (b"first\nunterminated", b"unterminated"),
+    ] {
+        assert_eq!(viewport(ShortReads(input)).unwrap().as_deref(), Some(last));
+    }
+}
+
+#[test]
 fn propagates_read_error_after_valid_data() {
     struct FailingReader(bool);
     impl Read for FailingReader {

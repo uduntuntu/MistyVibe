@@ -182,7 +182,7 @@ fn execute(repo: &Path, fuzzer: Option<&Path>, input: &Path, out: &Path) -> Resu
         }
         coverage::measure_cases(&build, &out, &initial, &mut measured)?;
         all_cases.extend(initial);
-        for family in ["direct", "inspect", "fuzzer"] {
+        for family in ["inspect", "fuzzer"] {
             let cases = campaign(
                 &fuzzer,
                 &build.binary,
