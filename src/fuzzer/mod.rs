@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::helpers::observation;
+use crate::helpers::inspector::{self, Limits};
 use mutation::Generator;
 use template::{Corpus, Template};
 
@@ -111,11 +111,13 @@ pub fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
     let mut id = 0;
     let mut execute = |row: &template::Row, origin: &str| -> io::Result<()> {
         let argv = template.render(row);
-        let observation = observation::execute(
+        let observation = inspector::execute(
             &template.program,
             &argv,
-            config.timeout,
-            config.output_limit,
+            Limits::Bounded {
+                timeout: config.timeout,
+                output_bytes: config.output_limit,
+            },
         );
         id += 1;
         report::write(
@@ -127,7 +129,7 @@ pub fn run(args: impl Iterator<Item = OsString>) -> io::Result<()> {
                 row,
                 report::argv(&template.program, &argv),
                 observation,
-            )?,
+            ),
         )
     };
 

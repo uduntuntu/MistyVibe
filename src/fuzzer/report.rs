@@ -8,7 +8,7 @@ use std::os::unix::process::ExitStatusExt;
 use serde_json::{Value, json};
 
 use super::template::Row;
-use crate::helpers::observation::{Capture, Observation};
+use crate::helpers::inspector::{Capture, Observation};
 
 /// JSON strings for UTF-8 data; otherwise a lossless hex object.
 /// Shell escaping is not used as a representation of argv.
@@ -49,7 +49,7 @@ pub(super) fn case(
     row: &Row,
     argv: Vec<Value>,
     observation: Observation,
-) -> io::Result<Value> {
+) -> Value {
     let variables: serde_json::Map<String, Value> = names
         .iter()
         .cloned()
@@ -63,7 +63,7 @@ pub(super) fn case(
         })
     });
     let viewport = observation.stdout.viewport().map(bytes);
-    Ok(json!({
+    json!({
         "type": "case",
         "id": id,
         "origin": origin,
@@ -78,7 +78,7 @@ pub(super) fn case(
         "timed_out": observation.timed_out,
         "error": error,
         "coverage": null
-    }))
+    })
 }
 
 pub(super) fn write(output: &mut impl Write, record: &Value) -> io::Result<()> {

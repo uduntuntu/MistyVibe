@@ -46,7 +46,8 @@ printf '%s\n' 'uname -a' | mistyvibe
 
 Each nonblank, noncomment line is executed separately by `/bin/sh -c`; the
 child receives EOF on stdin. The report retains stdout, stderr and the native
-exit status. An unrecognized mode is a usage error. Use leading `-f` or
+exit status, without a fuzzer deadline or output limit. An unrecognized mode
+is a usage error. Use leading `-f` or
 `--force` to explicitly bypass MistyVibe's default filesystem restrictions.
 
 ## Command-line fuzzer (Linux MVP)
@@ -102,8 +103,10 @@ records include the exact variables and argv, stdout/stderr bytes, exit code
 or signal, timeout and spawn/observation diagnostics. UTF-8 data is emitted
 as JSON strings; non-UTF-8 data uses an object with a `hex` field. Output
 streams are drained concurrently, with explicit truncation and EOF indicators.
-A complete, untruncated stdout also yields the existing `viewport()` last
-nonempty line. An empty or incomplete viewport is null. A failed target
+A complete, untruncated stdout also yields its last nonempty line, using
+the same byte-line indexing as the public `viewport()` helper. The Inspector
+indexes that line during capture and borrows it from the retained bytes.
+An empty or incomplete viewport is null. A failed target
 does not abort the campaign; its status remains an observation. A missing
 coverage backend is represented by `coverage: null`.
 
@@ -129,8 +132,11 @@ implementation step; this MVP records no invented coverage measurements.
 
 The Linux implementation uses LibAFL 0.16.1's standalone mutators with
 default features disabled. LibAFL requires Rust 1.93.1 or later (transitive
-locked dependencies may require newer versions). MistyVibe's observer retains
-the native process status and drains both output streams.
+locked dependencies may require newer versions). The Inspector executes both
+batch shell commands and the fuzzer's literal argument vectors. On Linux,
+both modes share process handling and concurrent pipe observation; their
+execution limits and report formats remain distinct. The Fuzzer controls
+test data, mutation and JSON Lines reporting.
 
 See [TESTING.md](TESTING.md) for regression testing, replay and coverage scoring.
 

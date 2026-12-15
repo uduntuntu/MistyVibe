@@ -10,6 +10,3 @@ mod viewport;
 pub use viewport::viewport;
 
 pub(crate) mod inspector;
-
-#[cfg(target_os = "linux")]
-pub(crate) mod observation;
