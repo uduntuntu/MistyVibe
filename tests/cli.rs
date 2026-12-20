@@ -1,4 +1,6 @@
 //! Integration tests through the actual executable. No network or external fixtures.
+mod common;
+
 use std::fs;
 use std::io::Write;
 use std::path::PathBuf;
@@ -30,7 +32,12 @@ impl Fixture {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
+        // A fail-closed startup may exit before reading the batch.
+        match child.stdin.take().unwrap().write_all(input) {
+            Ok(()) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::BrokenPipe => {}
+            Err(error) => panic!("write Inspector fixture input: {error}"),
+        }
         child.wait_with_output().unwrap()
     }
 }
@@ -44,7 +51,7 @@ impl Drop for Fixture {
 fn inspect_batch_reports_streams_and_child_status() {
     let f = Fixture::new();
     let result = f.run(
-        &["-f"],
+        &["-f", "--no-session"],
         b"# skip\n\nprintf out; printf err >&2; exit 7\nprintf next\n",
     );
     assert!(result.status.success());
@@ -57,7 +64,7 @@ fn inspect_batch_reports_streams_and_child_status() {
 #[test]
 fn explicit_inspect_accepts_unterminated_line() {
     let f = Fixture::new();
-    let result = f.run(&["--force", "inspect"], b"printf yes");
+    let result = f.run(&["--force"], b"printf yes");
     assert!(result.status.success());
     assert!(result.stdout.ends_with(b"--- exit status: 0 ---\n\n"));
     assert!(result.stdout.windows(3).any(|s| s == b"yes"));
@@ -100,20 +107,43 @@ fn force_can_write_fixture() {
 }
 
 #[test]
-fn default_policy_denies_mutation_or_fails_closed() {
+fn default_policy_requires_guard_or_native_enosys_with_warning() {
     let f = Fixture::new();
-    fs::write(f.0.join("fixture"), b"original").unwrap();
-    let result = f.run(&[], b"printf changed > fixture\nprintf created > new\n");
-    assert_eq!(fs::read(f.0.join("fixture")).unwrap(), b"original");
-    assert!(!f.0.join("new").exists());
-    if result.status.success() {
-        let output = String::from_utf8_lossy(&result.stdout);
-        assert!(output.contains("exit status: 2"), "{output}");
-        assert_eq!(output.matches("===\n--- stdout ---").count(), 2);
+    let fixture = f.0.join("fixture");
+    let new = f.0.join("new");
+    fs::write(&fixture, b"original").unwrap();
+    let batch = b"printf changed > fixture\nprintf created > new\n";
+    let result = f.run(&["--shell", "/bin/sh"], batch);
+    if common::landlock_query_is_enosys() {
+        assert!(result.status.success());
+        let err = String::from_utf8_lossy(&result.stderr);
+        assert!(err.starts_with("WARNING: Landlock is unavailable"), "{err}");
+        assert!(err.contains("filesystem restrictions are inactive"), "{err}");
+        assert_eq!(fs::read(&fixture).unwrap(), b"changed");
+        assert_eq!(fs::read(&new).unwrap(), b"created");
+
+        // Restore the exact set of fixture names and contents, in the same directory.
+        fs::write(&fixture, b"original").unwrap();
+        fs::remove_file(&new).unwrap();
+        let explicit = f.run(&["-f", "--shell", "/bin/sh"], batch);
+        assert!(explicit.status.success());
+        assert!(explicit.stderr.is_empty());
+        assert_eq!(explicit.stdout, result.stdout);
+        assert_eq!(fs::read(&fixture).unwrap(), b"changed");
+        assert_eq!(fs::read(&new).unwrap(), b"created");
     } else {
-        // This verifies fail-closed behaviour, not successful Landlock operation.
-        assert!(result.stdout.is_empty());
-        assert!(!result.stderr.is_empty());
+        assert_eq!(fs::read(&fixture).unwrap(), b"original");
+        assert!(!new.exists());
+        if result.status.success() {
+            assert!(result.stderr.is_empty());
+            let output = String::from_utf8_lossy(&result.stdout);
+            assert!(output.contains("exit status: 2"), "{output}");
+            assert_eq!(output.matches("===\n--- stdout ---").count(), 2);
+        } else {
+            // Gate failure establishes no execution, not live write denial.
+            assert!(result.stdout.is_empty());
+            assert!(!result.stderr.is_empty());
+        }
     }
 }
 
@@ -125,4 +155,39 @@ fn invalid_utf8_is_reported() {
     assert!(result.stdout.starts_with(b"=== printf before ==="));
     assert!(!result.stdout.windows(12).any(|s| s == b"printf after"));
     assert!(!result.stderr.is_empty());
+}
+
+#[test]
+fn unknown_mode_is_rejected_before_batch_execution() {
+    let f = Fixture::new();
+    for unknown in ["inspect", "unrecognized"] {
+        let output = f.run(&["--session", unknown, "-f"], b"printf bad > fixture\n");
+        assert!(!output.status.success());
+        assert!(output.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&output.stderr).contains("usage: mistyvibe"));
+        assert!(!f.0.join("fixture").exists());
+    }
+}
+
+#[test]
+fn inspector_options_work_with_force_on_either_side() {
+    let f = Fixture::new();
+    let batch = b"export MV_PREVIEW3=ok\nprintf '%s' \"$MV_PREVIEW3\"\n";
+    let before = f.run(&["-f", "--session", "--shell", "/bin/sh"], batch);
+    let after = f.run(&["--shell", "/bin/sh", "--session", "--force"], batch);
+    assert!(before.status.success() && after.status.success());
+    assert_eq!(before.stdout, after.stdout);
+    assert!(String::from_utf8_lossy(&after.stdout).contains("--- stdout ---\nok"));
+}
+
+#[test]
+fn session_options_do_not_dispatch_fuzzer() {
+    let f = Fixture::new();
+    for option in ["--session", "--no-session"] {
+        let o = f.run(&["-f", option, "fuzzer"], b"printf bad > fixture\n");
+        assert!(!o.status.success());
+        assert!(o.stdout.is_empty());
+        assert!(String::from_utf8_lossy(&o.stderr).contains("usage: mistyvibe"));
+        assert!(!f.0.join("fixture").exists());
+    }
 }

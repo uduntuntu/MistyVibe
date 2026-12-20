@@ -110,12 +110,10 @@ impl Observation {
 }
 
 /// Shell interpretation is confined to the batch-command entry point.
-pub(crate) fn shell(command: &str) -> Observation {
-    execute(
-        OsStr::new("/bin/sh"),
-        &[OsString::from("-c"), OsString::from(command)],
-        Limits::Unbounded,
-    )
+pub(crate) fn shell(program: &OsStr, startup: &[&str], command: &str) -> Observation {
+    let mut argv: Vec<OsString> = startup.iter().map(OsString::from).collect();
+    argv.extend([OsString::from("-c"), OsString::from(command)]);
+    execute(program, &argv, Limits::Unbounded)
 }
 
 /// Literal program and argv; never reconstruct a shell command from arguments.

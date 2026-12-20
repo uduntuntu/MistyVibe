@@ -3,8 +3,25 @@
 use std::io;
 use std::process::Command;
 
+/// Result of preparing Landlock; actual enforcement is installed in pre_exec.
+pub enum SafeguardStartup {
+    Configured,
+    LandlockProbeUnavailable(io::Error),
+}
+
+/// Existing fail-closed entry point for callers that require the safeguard.
+pub fn safeguard(command: &mut Command) -> io::Result<()> {
+    match prepare_safeguard(command)? {
+        SafeguardStartup::Configured => Ok(()),
+        SafeguardStartup::LandlockProbeUnavailable(cause) => Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            format!("Landlock is unavailable in this environment; no commands were run ({cause})"),
+        )),
+    }
+}
+
 #[cfg(not(target_os = "linux"))]
-pub fn safeguard(_: &mut Command) -> io::Result<()> {
+pub fn prepare_safeguard(_: &mut Command) -> io::Result<SafeguardStartup> {
     Err(io::Error::new(
         io::ErrorKind::Unsupported,
         "Read-only execution requires Linux Landlock",
@@ -12,7 +29,7 @@ pub fn safeguard(_: &mut Command) -> io::Result<()> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn safeguard(command: &mut Command) -> io::Result<()> {
+pub fn prepare_safeguard(command: &mut Command) -> io::Result<SafeguardStartup> {
     use std::os::unix::process::CommandExt;
 
     // Require ABI 3 for truncation protection, in addition to creation,
@@ -26,7 +43,11 @@ pub fn safeguard(command: &mut Command) -> io::Result<()> {
         )
     };
     if abi < 0 {
-        return Err(io::Error::last_os_error());
+        let cause = io::Error::last_os_error();
+        if cause.raw_os_error() == Some(libc::ENOSYS) {
+            return Ok(SafeguardStartup::LandlockProbeUnavailable(cause));
+        }
+        return Err(cause);
     }
     if abi < 3 {
         return Err(io::Error::new(
@@ -97,5 +118,5 @@ pub fn safeguard(command: &mut Command) -> io::Result<()> {
             Ok(())
         });
     }
-    Ok(())
+    Ok(SafeguardStartup::Configured)
 }

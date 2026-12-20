@@ -1,4 +1,4 @@
-//! Public CLI integration tests for the Fuzzer MVP. Existing tests are untouched.
+//! Public CLI integration tests for the Fuzzer MVP.
 #![cfg(target_os = "linux")]
 use serde_json::Value;
 use std::fs;
@@ -23,6 +23,10 @@ impl Fixture {
         Self(path)
     }
     fn run(&self, args: &[&str], input: &[u8]) -> Output {
+        self.run_with_startup_policy(args, input, false)
+    }
+
+    fn run_with_startup_policy(&self, args: &[&str], input: &[u8], allow_early_exit: bool) -> Output {
         let mut child = Command::new(env!("CARGO_BIN_EXE_mistyvibe"))
             .args(args)
             .current_dir(&self.0)
@@ -31,8 +35,14 @@ impl Fixture {
             .stderr(Stdio::piped())
             .spawn()
             .unwrap();
-        child.stdin.take().unwrap().write_all(input).unwrap();
-        child.wait_with_output().unwrap()
+        let written = child.stdin.take().unwrap().write_all(input);
+        let output = child.wait_with_output().unwrap();
+        if let Err(error) = written {
+            assert!(allow_early_exit && !output.status.success()
+                && error.kind() == std::io::ErrorKind::BrokenPipe,
+                "write fuzzer fixture input: {error}");
+        }
+        output
     }
 }
 impl Drop for Fixture {
@@ -252,7 +262,7 @@ fn mutation_campaign_is_reproducible() {
 fn default_policy_does_not_change_fixture() {
     let fixture = Fixture::new();
     fs::write(fixture.0.join("original"), b"original").unwrap();
-    let output = fixture.run(
+    let output = fixture.run_with_startup_policy(
         &[
             "fuzzer",
             "--cases",
@@ -264,6 +274,7 @@ fn default_policy_does_not_change_fixture() {
             "%V%",
         ],
         b"V\nx\n",
+        true,
     );
     assert_eq!(fs::read(fixture.0.join("original")).unwrap(), b"original");
     if output.status.success() {

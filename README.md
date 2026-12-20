@@ -1,70 +1,73 @@
 # MistyVibe
 
-Functionality-driven software testing.
-
-## Overview
-
-MistyVibe is an experimental software testing project intended to explore reproducible, resource-driven and privacy-conscious testing methodologies.
-
-The project focuses on evaluating actual software functionality rather than specific implementation details, programming languages or command-line interfaces.
-
-MistyVibe is intended to be implemented in Rust.
-
-## Engineering principles
-
-- **Functionality first:** Evaluate software behaviour and independently verify outcomes.
-- **Resource-driven testing:** Establish resources required by operations instead of collecting unnecessary system information.
-- **Explicit prerequisites:** Execute dependent operations only when their requirements are satisfied.
-- **Data minimisation:** Collect and retain only information necessary for the intended operation.
-- **Privacy by design:** Handle sensitive runtime data and diagnostic output through explicit policies.
-- **Reproducibility:** Make test conditions, executed operations and results traceable.
-- **Controlled comparisons:** Evaluate different software implementations or builds under equivalent conditions.
-- **Minimal side effects:** Avoid unnecessary changes to the tested environment.
-- **Incremental development:** Establish requirements through practical experimentation before introducing abstractions.
-
-## Development objectives
-
-The project will explore:
-
-- Resource discovery and selection.
-- Testing multiple executable variants.
-- Functional test scenarios.
-- Explicit prerequisite and failure handling.
-- Independent result verification.
-- Sensitive runtime state management.
-- Privacy-conscious diagnostic reporting.
+MistyVibe runs command batches and records stdout, stderr, and status for
+each command. People and agents can compare or relay the transcript without
+merging the streams.
 
 ## Inspector
 
-Run the Inspector by supplying commands on stdin, with or without the explicit
-`inspect` argument:
+Give MistyVibe one complete foreground command per physical line. It skips
+blank lines and comments. Run it without a subcommand:
 
 ```sh
-mistyvibe inspect < batch.sh
-printf '%s\n' 'uname -a' | mistyvibe
+printf '%s\n' 'export BUILD_LABEL=fixture' 'printf "%s\n" "$BUILD_LABEL"' | mistyvibe
 ```
 
-Each nonblank, noncomment line is executed separately by `/bin/sh -c`; the
-child receives EOF on stdin. The report retains stdout, stderr and the native
-exit status, without a fuzzer deadline or output limit. An unrecognized mode
-is a usage error. Use leading `-f` or
-`--force` to explicitly bypass MistyVibe's default filesystem restrictions.
+One noninteractive child shell runs the whole batch. It inherits the
+starting directory and exported variables. Changes from `cd`, `export`,
+and `unset` carry to later lines without changing your terminal.
+Use `--no-session` for one fresh shell per line. Those lines still run
+in order. `--session` explicitly selects the default.
+
+On Linux, MistyVibe uses the immediate parent’s interpreter when it can
+verify a supported system shell: sh, dash, Bash, or Zsh. Otherwise it warns
+on process stderr and uses `/bin/sh`. Use `--shell /absolute/path` to
+choose explicitly. It doesn’t use `$SHELL` or search `PATH` to choose.
+
+The child doesn’t copy live aliases, functions, key bindings, or history.
+Bash starts with `-p`, which suppresses its `BASH_ENV` hook. Zsh starts
+with `-f`, which skips user startup files but can still read system zshenv.
+The shell may adjust variables such as `PWD` and `SHLVL`.
+
+Inspector writes each command’s output, errors, and status in separate
+sections on stdout. Its own warnings go to process stderr. Commands see
+EOF on stdin. A nonzero command status is recorded; premature shell
+termination stops the remaining batch and makes Inspector exit nonzero.
+
+Keep status-dependent commands on the same line. At the start of a new
+line, `$?` may reflect the reporting machinery instead of the previous
+command. Avoid background jobs, multiline constructs, and changes to
+the session’s control descriptors (3, 8, 9) or `__mv_` variables. Keep
+secrets out of commands and transcripts.
+
+### Filesystem restrictions
+
+On a capable Linux host (Landlock ABI 3 or newer), MistyVibe installs its
+filesystem restriction before executing default Inspector commands. A native
+`ENOSYS` from the ABI query is the only automatic exception: Inspector first
+warns on process stderr that MistyVibe's restriction is inactive, then runs the
+batch. Other probe or setup failures stop the default run. This does not
+change any restrictions imposed by the enclosing environment.
+
+Explicit `-f` or `--force` opts out of MistyVibe's filesystem restriction
+without an automatic Landlock warning. It does not change session mode
+or make it safe to run untrusted commands. The fuzzer never selects this mode automatically.
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) to build and test from source.
 
 ## Command-line fuzzer (Linux MVP)
 
 The fuzzer runs an executable with literal argument vectors built from TSV
 seed rows. It does not interpret the template or the values as shell commands.
-The target can be implemented in any language.
 
 ```sh
-mistyvibe fuzzer --seed 42 --cases 20 curl -X '%METHOD%' -o /dev/null '%URL%' < inputs.tsv
+mistyvibe fuzzer --seed 42 --cases 2 -- /usr/bin/printf '%%s\n' '%LABEL%' < inputs.tsv
 ```
 
 ```tsv
-METHOD	URL
-GET	http://localhost:8080/
-POST	http://localhost:8080/
-GET	invalid-url
+LABEL
+alpha
+beta
 ```
 
 The first row contains unique case-sensitive variable names
@@ -97,69 +100,42 @@ A bounded number of mutation attempts may yield fewer distinct cases than
 the requested limit. The same seed, TSV, limits and locked MistyVibe build
 generate the same argument vectors independently of target outcomes.
 
-One JSON Lines stream is written to stdout: an initial run record, a case
-record for every attempt to execute a target, and a final summary. Case
+The fuzzer writes JSON Lines to stdout: a run record, a record for each
+attempted target execution, and a final summary. Case
 records include the exact variables and argv, stdout/stderr bytes, exit code
 or signal, timeout and spawn/observation diagnostics. UTF-8 data is emitted
 as JSON strings; non-UTF-8 data uses an object with a `hex` field. Output
 streams are drained concurrently, with explicit truncation and EOF indicators.
-A complete, untruncated stdout also yields its last nonempty line, using
-the same byte-line indexing as the public `viewport()` helper. The Inspector
-indexes that line during capture and borrows it from the retained bytes.
-An empty or incomplete viewport is null. A failed target
-does not abort the campaign; its status remains an observation. A missing
-coverage backend is represented by `coverage: null`.
+The viewport contains the last nonempty line of complete, untruncated
+stdout, or null if there is none. A failed target does not stop the
+campaign. Without a coverage backend, the report uses `coverage: null`.
 
 The target receives EOF on stdin; the TSV belongs to the fuzzer. Each command
 has its own Linux process group and ordinary descendants are killed when the
 deadline is reached. Detached processes and uninterruptible kernel operations
 are not guaranteed to be stopped by that deadline.
 
-MistyVibe's existing Landlock policy applies to the fuzzer and its target
-processes. It is not a general isolation sandbox. The existing leading
-`-f` / `--force` override is explicit, never automatically selected:
+The fuzzer and its target run under MistyVibe’s Landlock restriction by
+default. On a host without Landlock, the default fuzzer stops. To run the
+local `printf` fixture there, opt out with `-f` before `fuzzer`:
 
 ```sh
-mistyvibe -f fuzzer --cases 20 curl -X '%METHOD%' -o /dev/null '%URL%' < inputs.tsv
+mistyvibe -f fuzzer --seed 42 --cases 2 -- /usr/bin/printf '%%s\n' '%LABEL%' < inputs.tsv
 ```
 
 Run only against authorised targets and disposable resources. The target's own
 option parsing and network behaviour are not disabled by argument separation.
-The fuzzer creates no output files by itself; redirect its JSON Lines output
-if desired. This gives the caller control of retention and potentially
-sensitive output. Coverage feedback and function scoring remain a separate
-implementation step; this MVP records no invented coverage measurements.
+Redirect stdout to save the JSON Lines report. The report can contain
+sensitive arguments and command output.
 
-The Linux implementation uses LibAFL 0.16.1's standalone mutators with
-default features disabled. LibAFL requires Rust 1.93.1 or later (transitive
-locked dependencies may require newer versions). The Inspector executes both
-batch shell commands and the fuzzer's literal argument vectors. On Linux,
-both modes share process handling and concurrent pipe observation; their
-execution limits and report formats remain distinct. The Fuzzer controls
-test data, mutation and JSON Lines reporting.
+The Linux fuzzer uses LibAFL 0.16.1 with default features disabled.
 
 See [TESTING.md](TESTING.md) for regression testing, replay and coverage scoring.
 
-## Development status
-
-MistyVibe is currently in its initial design phase.
-
-Architecture, interfaces and implementation details will evolve through practical testing and demonstrated requirements.
-
 ## AI-assisted development
 
-MistyVibe is developed using AI-assisted engineering.
-
-ChatGPT (OpenAI) contributes to architectural discussions,
-implementation proposals, code generation, documentation
-and technical analysis.
-
-The project maintainer defines the requirements, makes
-architectural decisions, reviews generated code and
-validates functionality through practical testing.
-
-AI-generated contributions are subject to the same
-review and verification requirements as human-written code.
+Utu Hopiavuori defines the requirements, reviews changes, and tests releases.
+ChatGPT (OpenAI) assisted with design, code, tests, and documentation.
 
 ## Name
 
